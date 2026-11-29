@@ -158,78 +158,23 @@
       </div>
     </div>
 
-    <!-- BOT SUMMARY CARDS -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+    <!-- BOT SUMMARY CARDS (ACTIVE BOTS: BOT C & LIVE BOT C) -->
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
       
-      <!-- BOT A -->
-      <div class="box-card p-2.5">
-        <div class="flex justify-between items-center dashed-bottom pb-1 mb-1.5">
-          <span class="font-bold tracking-tight text-[12px]">BOT A (HIGH SECURITY)</span>
-          <span class="text-[10px]" style="color: var(--text-muted)">T &le; 90s</span>
+      <!-- BOT C (DRY RUN - ULTRA HF) -->
+      <div class="box-card p-3">
+        <div class="flex justify-between items-center dashed-bottom pb-1.5 mb-2">
+          <div class="flex items-center gap-2">
+            <span class="inline-block w-2.5 h-2.5 rounded-full bg-[#3b82f6]"></span>
+            <span class="font-bold tracking-tight text-[13px]">BOT C (ULTRA HF &bull; SIMULATION)</span>
+          </div>
+          <span class="text-[10px] font-mono px-1.5 py-0.5 border border-dashed border-[#333842]" style="color: var(--text-muted)">WINDOW: T &le; 120s</span>
         </div>
-        <div class="space-y-1">
+        <div class="space-y-1.5">
           <div class="flex justify-between items-baseline">
-            <span style="color: var(--text-muted)">BALANCE:</span>
+            <span style="color: var(--text-muted)">EQUITY / BALANCE:</span>
             <div class="text-right">
-              <span id="bal-a" class="font-bold text-sm" style="color: var(--text-main)">$10.00</span>
-              <span id="open-a" class="text-[10px] ml-1.5" style="color: var(--text-muted)"></span>
-            </div>
-          </div>
-          <div class="flex justify-between">
-            <span style="color: var(--text-muted)">NET PNL:</span>
-            <span id="pnl-a" class="font-bold" style="color: var(--text-main)">+$0.00 (+0.0%)</span>
-          </div>
-          <div class="flex justify-between">
-            <span style="color: var(--text-muted)">WIN RATE:</span>
-            <span id="rate-a">0W - 0L (0.0%)</span>
-          </div>
-          <div class="flex justify-between">
-            <span style="color: var(--text-muted)">STREAK:</span>
-            <span id="streak-a" class="font-bold" style="color: var(--text-main)">0 WINS IN A ROW</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- BOT B -->
-      <div class="box-card p-2.5">
-        <div class="flex justify-between items-center dashed-bottom pb-1 mb-1.5">
-          <span class="font-bold tracking-tight text-[12px]">BOT B (HIGH FREQUENCY)</span>
-          <span class="text-[10px]" style="color: var(--text-muted)">T &le; 90s</span>
-        </div>
-        <div class="space-y-1">
-          <div class="flex justify-between items-baseline">
-            <span style="color: var(--text-muted)">BALANCE:</span>
-            <div class="text-right">
-              <span id="bal-b" class="font-bold text-sm" style="color: var(--text-main)">$10.00</span>
-              <span id="open-b" class="text-[10px] ml-1.5" style="color: var(--text-muted)"></span>
-            </div>
-          </div>
-          <div class="flex justify-between">
-            <span style="color: var(--text-muted)">NET PNL:</span>
-            <span id="pnl-b" class="font-bold" style="color: var(--text-main)">+$0.00 (+0.0%)</span>
-          </div>
-          <div class="flex justify-between">
-            <span style="color: var(--text-muted)">WIN RATE:</span>
-            <span id="rate-b">0W - 0L (0.0%)</span>
-          </div>
-          <div class="flex justify-between">
-            <span style="color: var(--text-muted)">STREAK:</span>
-            <span id="streak-b" class="font-bold" style="color: var(--text-main)">0 WINS IN A ROW</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- BOT C -->
-      <div class="box-card p-2.5">
-        <div class="flex justify-between items-center dashed-bottom pb-1 mb-1.5">
-          <span class="font-bold tracking-tight text-[12px]">BOT C (ULTRA FREQUENCY)</span>
-          <span class="text-[10px]" style="color: var(--text-muted)">T &le; 120s</span>
-        </div>
-        <div class="space-y-1">
-          <div class="flex justify-between items-baseline">
-            <span style="color: var(--text-muted)">BALANCE:</span>
-            <div class="text-right">
-              <span id="bal-c" class="font-bold text-sm" style="color: var(--text-main)">$10.00</span>
+              <span id="bal-c" class="font-bold text-base" style="color: var(--text-main)">$60.01</span>
               <span id="open-c" class="text-[10px] ml-1.5" style="color: var(--text-muted)"></span>
             </div>
           </div>
@@ -239,7 +184,7 @@
           </div>
           <div class="flex justify-between">
             <span style="color: var(--text-muted)">WIN RATE:</span>
-            <span id="rate-c">0W - 0L (0.0%)</span>
+            <span id="rate-c" class="font-bold">0W - 0L (0.0%)</span>
           </div>
           <div class="flex justify-between">
             <span style="color: var(--text-muted)">STREAK:</span>
@@ -248,17 +193,20 @@
         </div>
       </div>
 
-      <!-- LIVE BOT C (REAL MONEY) -->
-      <div class="box-card p-2.5" style="border: 1px solid #10b981;">
-        <div class="flex justify-between items-center dashed-bottom pb-1 mb-1.5" style="border-bottom: 1px dashed #10b981;">
-          <span class="font-bold tracking-tight text-[12px] text-emerald-600 dark:text-emerald-400">LIVE BOT C (REAL USDC)</span>
-          <span class="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">ON-CHAIN</span>
+      <!-- LIVE BOT C (REAL MONEY ON-CHAIN) -->
+      <div class="box-card p-3" style="border: 1px solid #10b981;">
+        <div class="flex justify-between items-center dashed-bottom pb-1.5 mb-2" style="border-bottom: 1px dashed #10b981;">
+          <div class="flex items-center gap-2">
+            <span class="inline-block w-2.5 h-2.5 rounded-full bg-[#10b981] animate-pulse"></span>
+            <span class="font-bold tracking-tight text-[13px] text-emerald-600 dark:text-emerald-400">LIVE BOT C (REAL USDC &bull; POLYMARKET)</span>
+          </div>
+          <span class="text-[10px] font-bold font-mono px-2 py-0.5 bg-emerald-950/40 text-emerald-400 border border-emerald-800">ON-CHAIN LIVE</span>
         </div>
-        <div class="space-y-1">
+        <div class="space-y-1.5">
           <div class="flex justify-between items-baseline">
-            <span style="color: var(--text-muted)">BALANCE:</span>
+            <span style="color: var(--text-muted)">REAL WALLET CASH:</span>
             <div class="text-right">
-              <span id="bal-live" class="font-bold text-sm text-emerald-600 dark:text-emerald-400">$6.34</span>
+              <span id="bal-live" class="font-bold text-base text-emerald-600 dark:text-emerald-400">$9.70</span>
               <span id="open-live" class="text-[10px] ml-1.5" style="color: var(--text-muted)"></span>
             </div>
           </div>
@@ -268,7 +216,7 @@
           </div>
           <div class="flex justify-between">
             <span style="color: var(--text-muted)">WIN RATE:</span>
-            <span id="rate-live">0W - 0L (0.0%)</span>
+            <span id="rate-live" class="font-bold text-emerald-600 dark:text-emerald-400">45W - 1L (97.8%)</span>
           </div>
           <div class="flex justify-between">
             <span style="color: var(--text-muted)">STREAK:</span>
@@ -301,11 +249,10 @@
         <div class="flex items-center space-x-2">
           <label for="filter-bot" class="font-bold shrink-0 text-[11px]" style="color: var(--text-muted)">BOT:</label>
           <select id="filter-bot" class="typewriter-select w-full">
-            <option value="ALL">ALL BOTS (A, B, C, LIVE)</option>
-            <option value="BOT A">BOT A (HIGH SECURITY - 90s)</option>
-            <option value="BOT B">BOT B (HIGH FREQUENCY - 90s)</option>
-            <option value="BOT C">BOT C (ULTRA FREQUENCY - 120s)</option>
+            <option value="ALL">ACTIVE (BOT C & LIVE BOT)</option>
             <option value="LIVE BOT C">LIVE BOT C (REAL USDC)</option>
+            <option value="BOT C">BOT C (SIMULATION)</option>
+            <option value="ARCHIVE">ALL TRADES (INCL. STOPPED A & B)</option>
           </select>
         </div>
 
@@ -640,7 +587,11 @@
     function getFilteredTrades() {
       return allTrades.filter(t => {
         if (filters.asset !== 'ALL' && t.asset !== filters.asset) return false;
-        if (filters.bot !== 'ALL' && t.bot !== filters.bot) return false;
+        if (filters.bot === 'ALL') {
+          if (t.bot !== 'BOT C' && t.bot !== 'LIVE BOT C') return false;
+        } else if (filters.bot !== 'ARCHIVE' && t.bot !== filters.bot) {
+          return false;
+        }
         if (filters.outcome !== 'ALL') {
           if (filters.outcome === 'WIN' && t.outcome !== 'WIN') return false;
           if (filters.outcome === 'LOSS' && t.outcome !== 'LOSS') return false;
@@ -654,35 +605,43 @@
       const now = new Date();
       document.getElementById('clock').textContent = now.toTimeString().split(' ')[0];
 
-      // Bot A
-      document.getElementById('bal-a').textContent = currentSummary.bot_a.balance;
-      const openA = currentSummary.bot_a.open_stake || 0;
-      const countA = currentSummary.bot_a.open_count || 0;
-      const openElA = document.getElementById('open-a');
-      if (openElA) {
-        openElA.textContent = openA > 0 ? `(-$${openA.toFixed(2)} in ${countA} open)` : '';
+      // Bot A (if displayed)
+      const balA = document.getElementById('bal-a');
+      if (balA && currentSummary.bot_a) {
+        balA.textContent = currentSummary.bot_a.balance;
+        const openA = currentSummary.bot_a.open_stake || 0;
+        const countA = currentSummary.bot_a.open_count || 0;
+        const openElA = document.getElementById('open-a');
+        if (openElA) openElA.textContent = openA > 0 ? `(-$${openA.toFixed(2)} in ${countA} open)` : '';
+        const numPnlA = parseFloat(String(currentSummary.bot_a.pnl).replace(/[^0-9.-]/g, '')) || 0;
+        const signA = numPnlA >= 0 ? '+' : '';
+        const pctA = ((numPnlA / 10.00) * 100).toFixed(1);
+        const pnlElA = document.getElementById('pnl-a');
+        if (pnlElA) pnlElA.textContent = `${signA}$${Math.abs(numPnlA).toFixed(2)} (+${pctA}%)`;
+        const rateElA = document.getElementById('rate-a');
+        if (rateElA) rateElA.textContent = `${currentSummary.bot_a.wins}W - ${currentSummary.bot_a.losses}L (${currentSummary.bot_a.rate})`;
+        const streakElA = document.getElementById('streak-a');
+        if (streakElA) streakElA.textContent = currentSummary.bot_a.streak + " WINS IN A ROW";
       }
-      const numPnlA = parseFloat(String(currentSummary.bot_a.pnl).replace(/[^0-9.-]/g, '')) || 0;
-      const signA = numPnlA >= 0 ? '+' : '';
-      const pctA = ((numPnlA / 10.00) * 100).toFixed(1);
-      document.getElementById('pnl-a').textContent = `${signA}$${Math.abs(numPnlA).toFixed(2)} (+${pctA}%)`;
-      document.getElementById('rate-a').textContent = `${currentSummary.bot_a.wins}W - ${currentSummary.bot_a.losses}L (${currentSummary.bot_a.rate})`;
-      document.getElementById('streak-a').textContent = currentSummary.bot_a.streak + " WINS IN A ROW";
 
-      // Bot B
-      document.getElementById('bal-b').textContent = currentSummary.bot_b.balance;
-      const openB = currentSummary.bot_b.open_stake || 0;
-      const countB = currentSummary.bot_b.open_count || 0;
-      const openElB = document.getElementById('open-b');
-      if (openElB) {
-        openElB.textContent = openB > 0 ? `(-$${openB.toFixed(2)} in ${countB} open)` : '';
+      // Bot B (if displayed)
+      const balB = document.getElementById('bal-b');
+      if (balB && currentSummary.bot_b) {
+        balB.textContent = currentSummary.bot_b.balance;
+        const openB = currentSummary.bot_b.open_stake || 0;
+        const countB = currentSummary.bot_b.open_count || 0;
+        const openElB = document.getElementById('open-b');
+        if (openElB) openElB.textContent = openB > 0 ? `(-$${openB.toFixed(2)} in ${countB} open)` : '';
+        const numPnlB = parseFloat(String(currentSummary.bot_b.pnl).replace(/[^0-9.-]/g, '')) || 0;
+        const signB = numPnlB >= 0 ? '+' : '';
+        const pctB = ((numPnlB / 10.00) * 100).toFixed(1);
+        const pnlElB = document.getElementById('pnl-b');
+        if (pnlElB) pnlElB.textContent = `${signB}$${Math.abs(numPnlB).toFixed(2)} (+${pctB}%)`;
+        const rateElB = document.getElementById('rate-b');
+        if (rateElB) rateElB.textContent = `${currentSummary.bot_b.wins}W - ${currentSummary.bot_b.losses}L (${currentSummary.bot_b.rate})`;
+        const streakElB = document.getElementById('streak-b');
+        if (streakElB) streakElB.textContent = currentSummary.bot_b.streak + " WINS IN A ROW";
       }
-      const numPnlB = parseFloat(String(currentSummary.bot_b.pnl).replace(/[^0-9.-]/g, '')) || 0;
-      const signB = numPnlB >= 0 ? '+' : '';
-      const pctB = ((numPnlB / 10.00) * 100).toFixed(1);
-      document.getElementById('pnl-b').textContent = `${signB}$${Math.abs(numPnlB).toFixed(2)} (+${pctB}%)`;
-      document.getElementById('rate-b').textContent = `${currentSummary.bot_b.wins}W - ${currentSummary.bot_b.losses}L (${currentSummary.bot_b.rate})`;
-      document.getElementById('streak-b').textContent = currentSummary.bot_b.streak + " WINS IN A ROW";
 
       // Bot C
       if (currentSummary.bot_c) {
