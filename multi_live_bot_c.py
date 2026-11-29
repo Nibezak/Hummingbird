@@ -463,25 +463,48 @@ def allocate_candidate_stakes(candidates, available_cash, min_floor=MIN_STAKE_FL
         return []
     cands = cands[:max_cands]
 
+    # Total usable cash across all selected candidates cannot exceed len(cands) * max_ceiling
+    effective_cash = min(available_cash, len(cands) * max_ceiling)
+
     if len(cands) == 1:
-        stake = round(min(available_cash, max_ceiling), 2)
-        return [(cands[0], stake)]
+        return [(cands[0], round(effective_cash, 2))]
 
     # Guarantee min_floor ($1.00) to each candidate
     # Distribute surplus cash proportionally by profit margin (1.00 - ask), so cheaper takes more
     base_total = len(cands) * min_floor
-    surplus = max(0.0, available_cash - base_total)
+    surplus = max(0.0, effective_cash - base_total)
 
     margins = [max(0.01, round(1.00 - c['ask'], 4)) for c in cands]
     total_margin = sum(margins)
     weights = [m / total_margin for m in margins]
 
     stakes = [round(min_floor + (surplus * w), 2) for w in weights]
-    stakes = [min(s, max_ceiling) for s in stakes]
 
-    # Assign rounding penny remainder to the cheapest candidate (index 0)
-    diff = round(available_cash - sum(stakes), 2)
-    stakes[0] = round(stakes[0] + diff, 2)
+    # Iterative cap enforcement: if any stake exceeds max_ceiling, cap it and spill remainder to others
+    capped_excess = 0.0
+    for i in range(len(stakes)):
+        if stakes[i] > max_ceiling:
+            capped_excess += (stakes[i] - max_ceiling)
+            stakes[i] = max_ceiling
+
+    # Redistribute capped excess to non-capped candidates (cheapest first)
+    if capped_excess > 0:
+        for i in range(len(stakes)):
+            if stakes[i] < max_ceiling:
+                room = max_ceiling - stakes[i]
+                add = min(room, capped_excess)
+                stakes[i] = round(stakes[i] + add, 2)
+                capped_excess -= add
+                if capped_excess <= 0:
+                    break
+
+    # Adjust rounding pennies to candidate with headroom (index 0 if room, else next)
+    diff = round(effective_cash - sum(stakes), 2)
+    if diff != 0:
+        for i in range(len(stakes)):
+            if min_floor <= stakes[i] + diff <= max_ceiling:
+                stakes[i] = round(stakes[i] + diff, 2)
+                break
 
     return list(zip(cands, stakes))
 
