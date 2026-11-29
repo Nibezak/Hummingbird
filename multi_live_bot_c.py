@@ -448,6 +448,43 @@ def _is_v3_position_market(cond_id, up_tok, dn_tok):
         pass
     return False
 
+def allocate_candidate_stakes(candidates, available_cash, min_floor=MIN_STAKE_FLOOR, max_ceiling=MAX_STAKE_CEILING):
+    """
+    Allocates available cash across qualified candidates.
+    If multiple candidates qualify simultaneously, splits the capital with the cheapest taking the most money.
+    Ensures every dispatched order has stake >= min_floor ($1.00) and <= max_ceiling ($15.00).
+    """
+    if not candidates or available_cash < min_floor:
+        return []
+
+    cands = sorted(candidates, key=lambda x: x['ask'])
+    max_cands = int(available_cash // min_floor)
+    if max_cands < 1:
+        return []
+    cands = cands[:max_cands]
+
+    if len(cands) == 1:
+        stake = round(min(available_cash, max_ceiling), 2)
+        return [(cands[0], stake)]
+
+    # Guarantee min_floor ($1.00) to each candidate
+    # Distribute surplus cash proportionally by profit margin (1.00 - ask), so cheaper takes more
+    base_total = len(cands) * min_floor
+    surplus = max(0.0, available_cash - base_total)
+
+    margins = [max(0.01, round(1.00 - c['ask'], 4)) for c in cands]
+    total_margin = sum(margins)
+    weights = [m / total_margin for m in margins]
+
+    stakes = [round(min_floor + (surplus * w), 2) for w in weights]
+    stakes = [min(s, max_ceiling) for s in stakes]
+
+    # Assign rounding penny remainder to the cheapest candidate (index 0)
+    diff = round(available_cash - sum(stakes), 2)
+    stakes[0] = round(stakes[0] + diff, 2)
+
+    return list(zip(cands, stakes))
+
 def evaluate_and_trade(conn):
     wallet_balance = get_wallet_balance(conn)
     if wallet_balance < MIN_STAKE_FLOOR:
@@ -556,19 +593,9 @@ def evaluate_and_trade(conn):
     if not candidates:
         return
 
-    # Prioritize contract with lowest ask price first and reserve stakes before parallel dispatch
-    candidates.sort(key=lambda x: x['ask'])
-    dispatches = []
-    temp_cash = available_cash
-    for cand in candidates:
-        stake = round(min(max(MIN_STAKE_FLOOR, temp_cash * STAKE_FRACTION), MAX_STAKE_CEILING), 2)
-        if temp_cash < stake:
-            if temp_cash >= MIN_STAKE_FLOOR:
-                stake = round(temp_cash, 2)
-            else:
-                break
-        temp_cash -= stake
-        dispatches.append((cand, stake))
+    # Prioritize contract with lowest ask price first and allocate stakes across candidates
+    # Multiple candidates split capital proportionally, with the cheapest taking the most money
+    dispatches = allocate_candidate_stakes(candidates, available_cash, MIN_STAKE_FLOOR, MAX_STAKE_CEILING)
 
     for cand, stake in dispatches:
         proto = 'V3' if cand['use_pos_id'] else 'V2'

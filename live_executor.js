@@ -280,6 +280,15 @@ async function submitFakWithFallback(client, assetID, initialUsePositionId, amou
   if (typeof errStr === 'string' && errStr.includes('POLY_1271')) {
     usePositionId = !usePositionId;
     res = await submitFakOrder(client, assetID, usePositionId, amountUSD, ceilingPrice);
+    errStr = res.result?.error || res.result?.errorMsg || '';
+  }
+  // Automatic micro-rounding recovery: if CLOB rejects with "not enough balance", shave off $0.05 and immediately retry
+  if (typeof errStr === 'string' && (errStr.includes('not enough balance') || errStr.includes('balance is not enough'))) {
+    const reducedAmount = Math.max(1.00, Math.floor((amountUSD - 0.05) * 100) / 100);
+    if (reducedAmount < amountUSD) {
+      console.log(`[BALANCE AUTO-RETRY] CLOB reported insufficient micro-cents. Trimming stake $${amountUSD.toFixed(2)} -> $${reducedAmount.toFixed(2)} and resubmitting...`);
+      res = await submitFakOrder(client, assetID, usePositionId, reducedAmount, ceilingPrice);
+    }
   }
   return { ...res, usePositionId };
 }
@@ -853,7 +862,52 @@ class EdgeFastMonitor {
     if (eff.bestAsk > 0.97 && Math.abs(gap) < strong98Req) return;
 
     const allocatableCash = Math.max(0, cycle.available_cash - (cycle.stake_fraction >= 0.95 ? 0.05 : 0.0));
-    let stake = Math.round(Math.min(Math.max(cycle.min_floor, allocatableCash * cycle.stake_fraction), cycle.max_ceiling) * 100) / 100;
+
+    // Check if other assets in this cycle are also currently qualified to split capital proportionally
+    const qualifiedAsks = [eff.bestAsk];
+    for (const [aName, aInfo] of cycle.assetsMap.entries()) {
+      if (aName === asset) continue;
+      const aKey = `${cycle.cycle_id}:${aName}`;
+      if (this.filledKeys.has(aKey) || this.inFlightKeys.has(aKey)) continue;
+      const aSpot = this.binanceSpots.get(aName);
+      if (!aSpot || !aInfo.strike_price) continue;
+      const aGap = aSpot - aInfo.strike_price;
+      const aB = this.getBoundariesForAsset(aName, remaining);
+      let aTok = null, aOppTok = null, aReq98 = 0;
+      if (aGap >= aB.up_safe && aInfo.up_token_id) {
+        aTok = String(aInfo.up_token_id);
+        aOppTok = String(aInfo.down_token_id || '');
+        aReq98 = aB.raw_up * cycle.strong_98c_threshold;
+      } else if (aGap <= aB.dn_safe && aInfo.down_token_id) {
+        aTok = String(aInfo.down_token_id);
+        aOppTok = String(aInfo.up_token_id || '');
+        aReq98 = Math.abs(aB.raw_dn) * cycle.strong_98c_threshold;
+      }
+      if (aTok) {
+        const aEff = this.getEffectiveAsk(aTok, aOppTok);
+        if (aEff.bestAsk !== null && aEff.askDepth >= 0.50 && aEff.bestAsk >= cycle.min_ask && aEff.bestAsk <= cycle.max_ask) {
+          if (aEff.bestAsk <= 0.97 || Math.abs(aGap) >= aReq98) {
+            qualifiedAsks.push(aEff.bestAsk);
+          }
+        }
+      }
+    }
+
+    let stake;
+    const maxCands = Math.floor(allocatableCash / cycle.min_floor);
+    if (maxCands <= 1 || qualifiedAsks.length <= 1) {
+      stake = Math.round(Math.min(Math.max(cycle.min_floor, allocatableCash * cycle.stake_fraction), cycle.max_ceiling) * 100) / 100;
+    } else {
+      const topAsks = qualifiedAsks.slice().sort((x, y) => x - y).slice(0, maxCands);
+      const baseTotal = topAsks.length * cycle.min_floor;
+      const surplus = Math.max(0, allocatableCash - baseTotal);
+      const margins = topAsks.map(a => Math.max(0.01, Math.round((1.00 - a) * 100) / 100));
+      const totalMargin = margins.reduce((sum, m) => sum + m, 0);
+      const myMargin = Math.max(0.01, Math.round((1.00 - eff.bestAsk) * 100) / 100);
+      const myWeight = myMargin / totalMargin;
+      const rawStake = cycle.min_floor + (surplus * myWeight);
+      stake = Math.round(Math.min(Math.max(cycle.min_floor, rawStake), cycle.max_ceiling) * 100) / 100;
+    }
     if (cycle.available_cash < stake) {
       if (cycle.available_cash >= cycle.min_floor) stake = Math.round(cycle.available_cash * 100) / 100;
       else return;
