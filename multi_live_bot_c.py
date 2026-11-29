@@ -21,11 +21,7 @@ MAX_ACCEPTABLE_ASK = 0.98
 STRONG_98C_THRESHOLD = 0.70 # Allow 98c only when gap >= 0.70x raw HF boundary
 MIN_ACCEPTABLE_ASK = 0.80
 MIN_REMAINING_SECONDS = 35
-MAX_REMAINING_SECONDS = 180
-VELOCITY_THRESHOLDS = {
-    'BTC': 150.0, 'ETH': 12.0, 'SOL': 2.50, 'BNB': 5.00,
-    'DOGE': 0.0025, 'XRP': 0.020, 'HYPE': 2.20
-}
+MAX_REMAINING_SECONDS = 120
 ASSET_GAP_MULTIPLIERS = {
     'BTC': 0.45, 'ETH': 0.50, 'SOL': 0.55, 'XRP': 0.55,
     'DOGE': 0.55, 'BNB': 0.65, 'HYPE': 0.75
@@ -497,57 +493,28 @@ def evaluate_and_trade(conn):
         if cur.fetchone():
             continue
 
+        up_safe, dn_safe = get_boundaries_for_asset(asset, remaining)
+        raw_up, raw_dn = get_raw_hf_boundaries(asset, remaining)
         use_pos_id = _is_v3_position_market(cond_id, up_tok, dn_tok)
 
-        if remaining > 120:
-            # Strategy 2: Early Horizon Velocity (T-180s to T-121s)
-            vel_thresh = VELOCITY_THRESHOLDS.get(asset, 999999.0)
-            if abs(gap) < vel_thresh:
-                continue
-            if gap >= vel_thresh and up_tok:
-                qualified_probes.append({
-                    'asset': asset, 'cycle_id': cid, 'direction': 'Up', 'token_id': up_tok,
-                    'opp_token_id': dn_tok, 'elapsed': elapsed, 'remaining': remaining,
-                    'spot': spot, 'strike': strike, 'gap': gap, 'safe_gap': vel_thresh,
-                    'strong_98c_req': vel_thresh,
-                    'use_pos_id': use_pos_id,
-                    'strategy': 'Early Velocity',
-                    'rule': f'Early Horizon Velocity UP Gap >= +${vel_thresh} at T-{remaining}s'
-                })
-            elif gap <= -vel_thresh and dn_tok:
-                qualified_probes.append({
-                    'asset': asset, 'cycle_id': cid, 'direction': 'Down', 'token_id': dn_tok,
-                    'opp_token_id': up_tok, 'elapsed': elapsed, 'remaining': remaining,
-                    'spot': spot, 'strike': strike, 'gap': gap, 'safe_gap': -vel_thresh,
-                    'strong_98c_req': vel_thresh,
-                    'use_pos_id': use_pos_id,
-                    'strategy': 'Early Velocity',
-                    'rule': f'Early Horizon Velocity DOWN Gap <= -${vel_thresh} at T-{remaining}s'
-                })
-        else:
-            # Strategy 1: Standard Terminal Drift Arbitrage (T-120s to T-35s)
-            up_safe, dn_safe = get_boundaries_for_asset(asset, remaining)
-            raw_up, raw_dn = get_raw_hf_boundaries(asset, remaining)
-            if gap >= up_safe and up_tok:
-                qualified_probes.append({
-                    'asset': asset, 'cycle_id': cid, 'direction': 'Up', 'token_id': up_tok,
-                    'opp_token_id': dn_tok, 'elapsed': elapsed, 'remaining': remaining,
-                    'spot': spot, 'strike': strike, 'gap': gap, 'safe_gap': up_safe,
-                    'strong_98c_req': round(raw_up * STRONG_98C_THRESHOLD, 6),
-                    'use_pos_id': use_pos_id,
-                    'strategy': 'TDA',
-                    'rule': f'Bot C Ultra HF UP Gap >= +${up_safe} at T-{remaining}s'
-                })
-            elif gap <= dn_safe and dn_tok:
-                qualified_probes.append({
-                    'asset': asset, 'cycle_id': cid, 'direction': 'Down', 'token_id': dn_tok,
-                    'opp_token_id': up_tok, 'elapsed': elapsed, 'remaining': remaining,
-                    'spot': spot, 'strike': strike, 'gap': gap, 'safe_gap': dn_safe,
-                    'strong_98c_req': round(abs(raw_dn) * STRONG_98C_THRESHOLD, 6),
-                    'use_pos_id': use_pos_id,
-                    'strategy': 'TDA',
-                    'rule': f'Bot C Ultra HF DOWN Gap <= ${dn_safe} at T-{remaining}s'
-                })
+        if gap >= up_safe and up_tok:
+            qualified_probes.append({
+                'asset': asset, 'cycle_id': cid, 'direction': 'Up', 'token_id': up_tok,
+                'opp_token_id': dn_tok, 'elapsed': elapsed, 'remaining': remaining,
+                'spot': spot, 'strike': strike, 'gap': gap, 'safe_gap': up_safe,
+                'strong_98c_req': round(raw_up * STRONG_98C_THRESHOLD, 6),
+                'use_pos_id': use_pos_id,
+                'rule': f'Bot C Ultra HF UP Gap >= +${up_safe} at T-{remaining}s'
+            })
+        elif gap <= dn_safe and dn_tok:
+            qualified_probes.append({
+                'asset': asset, 'cycle_id': cid, 'direction': 'Down', 'token_id': dn_tok,
+                'opp_token_id': up_tok, 'elapsed': elapsed, 'remaining': remaining,
+                'spot': spot, 'strike': strike, 'gap': gap, 'safe_gap': dn_safe,
+                'strong_98c_req': round(abs(raw_dn) * STRONG_98C_THRESHOLD, 6),
+                'use_pos_id': use_pos_id,
+                'rule': f'Bot C Ultra HF DOWN Gap <= ${dn_safe} at T-{remaining}s'
+            })
 
     if not qualified_probes:
         return
