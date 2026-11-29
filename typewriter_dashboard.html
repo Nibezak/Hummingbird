@@ -158,65 +158,33 @@
       </div>
     </div>
 
-    <!-- BOT SUMMARY CARDS (ACTIVE BOTS: BOT C & LIVE BOT C) -->
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+    <!-- BOT SUMMARY CARDS (ACTIVE: LIVE BOT C ONLY) -->
+    <div class="grid grid-cols-1 gap-3 text-xs">
       
-      <!-- BOT C (DRY RUN - ULTRA HF) -->
-      <div class="box-card p-3">
+      <!-- LIVE BOT C (REAL MONEY ON-CHAIN) -->
+      <div class="box-card p-3 border border-emerald-500/30">
         <div class="flex justify-between items-center dashed-bottom pb-1.5 mb-2">
           <div class="flex items-center gap-2">
-            <span class="inline-block w-2.5 h-2.5 rounded-full bg-[#3b82f6]"></span>
-            <span class="font-bold tracking-tight text-[13px]">BOT C (ULTRA HF &bull; SIMULATION)</span>
-          </div>
-          <span class="text-[10px] font-mono px-1.5 py-0.5 border border-dashed border-[#333842]" style="color: var(--text-muted)">WINDOW: T &le; 120s</span>
-        </div>
-        <div class="space-y-1.5">
-          <div class="flex justify-between items-baseline">
-            <span style="color: var(--text-muted)">EQUITY / BALANCE:</span>
-            <div class="text-right">
-              <span id="bal-c" class="font-bold text-base" style="color: var(--text-main)">$60.01</span>
-              <span id="open-c" class="text-[10px] ml-1.5" style="color: var(--text-muted)"></span>
-            </div>
-          </div>
-          <div class="flex justify-between">
-            <span style="color: var(--text-muted)">NET PNL:</span>
-            <span id="pnl-c" class="font-bold" style="color: var(--text-main)">+$0.00 (+0.0%)</span>
-          </div>
-          <div class="flex justify-between">
-            <span style="color: var(--text-muted)">WIN RATE:</span>
-            <span id="rate-c" class="font-bold">0W - 0L (0.0%)</span>
-          </div>
-          <div class="flex justify-between">
-            <span style="color: var(--text-muted)">STREAK:</span>
-            <span id="streak-c" class="font-bold" style="color: var(--text-main)">0 WINS IN A ROW</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- LIVE BOT C (REAL MONEY ON-CHAIN) -->
-      <div class="box-card p-3" style="border: 1px solid #10b981;">
-        <div class="flex justify-between items-center dashed-bottom pb-1.5 mb-2" style="border-bottom: 1px dashed #10b981;">
-          <div class="flex items-center gap-2">
             <span class="inline-block w-2.5 h-2.5 rounded-full bg-[#10b981] animate-pulse"></span>
-            <span class="font-bold tracking-tight text-[13px] text-emerald-600 dark:text-emerald-400">LIVE BOT C (REAL USDC &bull; POLYMARKET)</span>
+            <span class="font-bold tracking-tight text-[13px]" style="color: var(--text-main)">LIVE BOT C (REAL USDC &bull; POLYMARKET)</span>
           </div>
-          <span class="text-[10px] font-bold font-mono px-2 py-0.5 bg-emerald-950/40 text-emerald-400 border border-emerald-800">ON-CHAIN LIVE</span>
+          <span class="text-[10px] font-mono font-bold px-2 py-0.5 border border-dashed border-[#10b981] text-[#059669] dark:text-[#34d399]" style="background-color: rgba(16, 185, 129, 0.08);">ON-CHAIN LIVE</span>
         </div>
         <div class="space-y-1.5">
           <div class="flex justify-between items-baseline">
             <span style="color: var(--text-muted)">REAL WALLET CASH:</span>
             <div class="text-right">
-              <span id="bal-live" class="font-bold text-base text-emerald-600 dark:text-emerald-400">$9.70</span>
+              <span id="bal-live" class="font-bold text-base text-[#059669] dark:text-[#34d399]">$7.24</span>
               <span id="open-live" class="text-[10px] ml-1.5" style="color: var(--text-muted)"></span>
             </div>
           </div>
           <div class="flex justify-between">
             <span style="color: var(--text-muted)">NET PNL:</span>
-            <span id="pnl-live" class="font-bold text-emerald-600 dark:text-emerald-400">+$0.00 (+0.0%)</span>
+            <span id="pnl-live" class="font-bold text-[#059669] dark:text-[#34d399]">+$0.00 (+0.0%)</span>
           </div>
           <div class="flex justify-between">
             <span style="color: var(--text-muted)">WIN RATE:</span>
-            <span id="rate-live" class="font-bold text-emerald-600 dark:text-emerald-400">45W - 1L (97.8%)</span>
+            <span id="rate-live" class="font-bold text-[#059669] dark:text-[#34d399]">--</span>
           </div>
           <div class="flex justify-between">
             <span style="color: var(--text-muted)">STREAK:</span>
@@ -249,10 +217,8 @@
         <div class="flex items-center space-x-2">
           <label for="filter-bot" class="font-bold shrink-0 text-[11px]" style="color: var(--text-muted)">BOT:</label>
           <select id="filter-bot" class="typewriter-select w-full">
-            <option value="ALL">ACTIVE (BOT C & LIVE BOT)</option>
-            <option value="LIVE BOT C">LIVE BOT C (REAL USDC)</option>
-            <option value="BOT C">BOT C (SIMULATION)</option>
-            <option value="ARCHIVE">ALL TRADES (INCL. STOPPED A & B)</option>
+            <option value="ALL">LIVE BOT C (REAL USDC)</option>
+            <option value="ARCHIVE">ALL TRADES (ARCHIVE / SIMULATION)</option>
           </select>
         </div>
 
@@ -588,7 +554,7 @@
       return allTrades.filter(t => {
         if (filters.asset !== 'ALL' && t.asset !== filters.asset) return false;
         if (filters.bot === 'ALL') {
-          if (t.bot !== 'BOT C' && t.bot !== 'LIVE BOT C') return false;
+          if (t.bot !== 'LIVE BOT C') return false;
         } else if (filters.bot !== 'ARCHIVE' && t.bot !== filters.bot) {
           return false;
         }
@@ -643,9 +609,10 @@
         if (streakElB) streakElB.textContent = currentSummary.bot_b.streak + " WINS IN A ROW";
       }
 
-      // Bot C
-      if (currentSummary.bot_c) {
-        document.getElementById('bal-c').textContent = currentSummary.bot_c.balance;
+      // Bot C (if displayed)
+      const balC = document.getElementById('bal-c');
+      if (balC && currentSummary.bot_c) {
+        balC.textContent = currentSummary.bot_c.balance;
         const openC = currentSummary.bot_c.open_stake || 0;
         const countC = currentSummary.bot_c.open_count || 0;
         const openElC = document.getElementById('open-c');
@@ -655,9 +622,12 @@
         const numPnlC = parseFloat(String(currentSummary.bot_c.pnl).replace(/[^0-9.-]/g, '')) || 0;
         const signC = numPnlC >= 0 ? '+' : '';
         const pctC = ((numPnlC / 10.00) * 100).toFixed(1);
-        document.getElementById('pnl-c').textContent = `${signC}$${Math.abs(numPnlC).toFixed(2)} (+${pctC}%)`;
-        document.getElementById('rate-c').textContent = `${currentSummary.bot_c.wins}W - ${currentSummary.bot_c.losses}L (${currentSummary.bot_c.rate})`;
-        document.getElementById('streak-c').textContent = currentSummary.bot_c.streak + " WINS IN A ROW";
+        const pnlElC = document.getElementById('pnl-c');
+        if (pnlElC) pnlElC.textContent = `${signC}$${Math.abs(numPnlC).toFixed(2)} (+${pctC}%)`;
+        const rateElC = document.getElementById('rate-c');
+        if (rateElC) rateElC.textContent = `${currentSummary.bot_c.wins}W - ${currentSummary.bot_c.losses}L (${currentSummary.bot_c.rate})`;
+        const streakElC = document.getElementById('streak-c');
+        if (streakElC) streakElC.textContent = currentSummary.bot_c.streak + " WINS IN A ROW";
       }
 
       // Live Bot C (Real Money)

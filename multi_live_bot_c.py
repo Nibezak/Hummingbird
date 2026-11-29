@@ -14,7 +14,7 @@ LIVE_EXECUTOR_PATH = r"c:\projects\btc-5m-recorder\live_executor.js"
 
 CURRENT_SESSION = 4
 WALLET_ID = 4  # Wallet 4 for LIVE BOT C (Real USDC on Polymarket)
-STAKE_FRACTION = 0.20       # 20% compounding of available cash
+STAKE_FRACTION = 1.00       # 100% ALL-IN of available cash (user confirmed risk)
 MIN_STAKE_FLOOR = 1.00      # Polymarket CLOB minimum taker order size ($1.00 USDC)
 MAX_STAKE_CEILING = 15.00   # Upper safety ceiling per trade
 MAX_ACCEPTABLE_ASK = 0.98
@@ -625,7 +625,7 @@ def main():
     conn = sqlite3.connect(DB_PATH, timeout=15.0)
     print("==================================================================", flush=True)
     print(f"MULTI-ASSET LIVE BOT C (REAL USDC TRADING) ACTIVATED (RUN #{CURRENT_SESSION})", flush=True)
-    print(f"Initial Bankroll: ${get_wallet_balance(conn):.2f} USDC | Stake Sizing: 20% (Min Floor: ${MIN_STAKE_FLOOR:.2f}, Max Cap: ${MAX_STAKE_CEILING:.2f})", flush=True)
+    print(f"Initial Bankroll: ${get_wallet_balance(conn):.2f} USDC | Stake Sizing: {int(STAKE_FRACTION*100)}% ALL-IN (Min Floor: ${MIN_STAKE_FLOOR:.2f}, Max Cap: ${MAX_STAKE_CEILING:.2f})", flush=True)
     print(f"Execution Engine: Polymarket CLOB Taker with Adaptive Chaser & Verification", flush=True)
     print(f"Price Bounds: {MIN_ACCEPTABLE_ASK*100:.0f}¢ <= Ask <= 97¢ (98¢ @ >=0.70x) | Window: T-{MAX_REMAINING_SECONDS}s to T-{MIN_REMAINING_SECONDS}s", flush=True)
     print(f"Blackout Windows: Asian Midday (06:50-07:30 EAT) | NYSE Bell (17:25-18:05 EAT) | EU Close (19:20-19:40 EAT)", flush=True)

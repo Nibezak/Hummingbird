@@ -169,7 +169,8 @@ def get_dashboard_data():
         pnl_live = pnl_live or 0.0
         rate_live = (wins_live / tot_live * 100) if tot_live > 0 else 0.0
 
-        cur.execute("SELECT is_winner FROM multi_trades WHERE session_id = 4 AND status LIKE 'RESOLVED%' ORDER BY trade_id DESC")
+        # Reset win streak to 0 per user instruction; counts consecutive wins from trade 837 onwards
+        cur.execute("SELECT is_winner FROM multi_trades WHERE session_id = 4 AND trade_id > 836 AND status LIKE 'RESOLVED%' ORDER BY trade_id DESC")
         streak_live = 0
         for row in cur.fetchall():
             if row[0] == 1: streak_live += 1
