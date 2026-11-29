@@ -266,6 +266,9 @@
             books.forEach(b => {
               const gapClass = b.gap_dollars > 0 ? 'text-[#10b981]' : (b.gap_dollars < 0 ? 'text-[#ef4444]' : 'text-muted');
               const gapSign = b.gap_dollars > 0 ? '+' : '';
+              const reqSafe = b.gap_dollars >= 0 ? b.safe_up : b.safe_dn;
+              const reqSign = (reqSafe !== undefined && reqSafe > 0) ? '+' : '';
+              const reqFormatted = reqSafe !== undefined ? `<span class="text-[9px] text-dim block font-mono font-normal">Req: ${reqSign}${fmtPrice(reqSafe)}</span>` : '';
 
               html += `
                 <tr class="hover:bg-[var(--bg-hover)] transition-colors">
@@ -274,7 +277,10 @@
                   </td>
                   <td class="py-2 px-3 text-muted">$${fmtPrice(b.strike_price)}</td>
                   <td class="py-2 px-3 text-main font-bold">$${fmtPrice(b.spot_price)}</td>
-                  <td class="py-2 px-3 font-bold ${gapClass}">${gapSign}${fmtPrice(b.gap_dollars)}</td>
+                  <td class="py-2 px-3 font-bold ${gapClass}">
+                    ${gapSign}${fmtPrice(b.gap_dollars)}
+                    ${reqFormatted}
+                  </td>
                   <td class="py-2 px-3 ${gapClass}">${gapSign}${b.gap_pct ? b.gap_pct.toFixed(2) : '0.00'}%</td>
                   <td class="py-2 px-3 bg-[#0e1726]/20">${fmtAsk(b.up.best_ask, b.up.is_synthetic)}</td>
                   <td class="py-2 px-3 text-muted bg-[#0e1726]/20">$${b.up.ask_depth ? b.up.ask_depth.toFixed(2) : '0.00'}</td>

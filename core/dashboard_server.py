@@ -9,6 +9,57 @@ import urllib.request
 
 PORT = 8899
 DB_PATH = r"c:\projects\btc-5m-recorder\multi_crypto_data.db"
+BOUNDARIES_CONFIG_PATH = r"c:\projects\btc-5m-recorder\multi_asset_safe_boundaries.json"
+
+ASSET_GAP_MULTIPLIERS = {
+    'BTC': 0.45, 'ETH': 0.50, 'SOL': 0.55, 'XRP': 0.55,
+    'DOGE': 0.55, 'BNB': 0.65, 'HYPE': 0.75
+}
+
+DEFAULT_HF_BOUNDARIES = {
+    'BTC': {120: (110.0, -95.0), 90: (95.9, -82.2), 60: (77.6, -68.5), 45: (59.3, -50.2), 30: (45.7, -36.5), 15: (32.0, -22.8)},
+    'ETH': {120: (9.0, -8.0), 90: (7.75, -6.84), 60: (5.93, -5.02), 45: (4.38, -3.65), 30: (3.20, -2.55), 15: (2.28, -1.64)},
+    'SOL': {120: (1.9, -1.6), 90: (1.64, -1.37), 60: (1.19, -1.00), 45: (0.87, -0.73), 30: (0.64, -0.50), 15: (0.41, -0.32)},
+    'DOGE': {120: (0.0019, -0.0016), 90: (0.0016, -0.0014), 60: (0.0012, -0.0010), 45: (0.0008, -0.0006), 30: (0.0005, -0.0005), 15: (0.0004, -0.0003)},
+    'XRP': {120: (0.016, -0.013), 90: (0.014, -0.011), 60: (0.010, -0.008), 45: (0.007, -0.005), 30: (0.005, -0.004), 15: (0.003, -0.002)},
+    'BNB': {120: (3.7, -3.2), 90: (3.20, -2.74), 60: (2.37, -2.01), 45: (1.73, -1.46), 30: (1.28, -1.00), 15: (0.82, -0.64)},
+    'HYPE': {120: (1.6, -1.3), 90: (1.37, -1.14), 60: (1.00, -0.82), 45: (0.73, -0.59), 30: (0.50, -0.41), 15: (0.32, -0.23)}
+}
+_BOUNDARIES_CACHE = {'mtime': 0, 'data': None}
+
+def get_raw_hf_boundaries(asset, remaining):
+    if os.path.exists(BOUNDARIES_CONFIG_PATH):
+        try:
+            mtime = os.path.getmtime(BOUNDARIES_CONFIG_PATH)
+            if mtime != _BOUNDARIES_CACHE['mtime'] or _BOUNDARIES_CACHE['data'] is None:
+                with open(BOUNDARIES_CONFIG_PATH, 'r', encoding='utf-8') as f:
+                    _BOUNDARIES_CACHE['data'] = json.load(f)
+                    _BOUNDARIES_CACHE['mtime'] = mtime
+            data = _BOUNDARIES_CACHE['data']
+            if asset in data and 'windows' in data[asset]:
+                w_dict = data[asset]['windows']
+                if remaining >= 105: key = '120'
+                elif remaining >= 80: key = '90'
+                elif remaining >= 55: key = '60'
+                elif remaining >= 40: key = '45'
+                else: key = '30'
+                if key in w_dict:
+                    return w_dict[key]['hf_up'], w_dict[key]['hf_dn']
+        except Exception:
+            pass
+
+    fb = DEFAULT_HF_BOUNDARIES.get(asset, DEFAULT_HF_BOUNDARIES['BTC'])
+    if remaining >= 105: return fb[120]
+    elif remaining >= 80: return fb[90]
+    elif remaining >= 55: return fb[60]
+    elif remaining >= 40: return fb[45]
+    elif remaining >= 25: return fb[30]
+    else: return fb[15]
+
+def get_boundaries_for_asset(asset, remaining):
+    mult = ASSET_GAP_MULTIPLIERS.get(asset, 0.75)
+    up_v, dn_v = get_raw_hf_boundaries(asset, remaining)
+    return round(up_v * mult, 6), round(dn_v * mult, 6)
 
 class ThreadedTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
     daemon_threads = True
@@ -311,7 +362,10 @@ def get_books_data():
             dn_synth = dn_live.get("isSynthetic", False)
             dn_source = dn_live.get("source", "snap" if snap else "none")
 
-            # Status logic
+            up_safe, dn_safe = get_boundaries_for_asset(asset, rem)
+            raw_up, raw_dn = get_raw_hf_boundaries(asset, rem)
+
+            # Strict 2-Gate Bot Status Evaluation (Gate 1: Gap Boundary, Gate 2: Orderbook Ask)
             status_text = "MONITORING"
             status_color = "text-muted"
 
@@ -322,27 +376,62 @@ def get_books_data():
                 status_text = "WAITING WINDOW (> T-120s)"
                 status_color = "text-dim"
             else:
-                if up_ask and up_ask >= 0.99:
-                    status_text = "UP ASK >= 99¢ (BLOCKED)"
-                    status_color = "text-[#ef4444]"
-                elif up_ask and 0.80 <= up_ask <= 0.97:
-                    status_text = "QUALIFIED (UP 80-97¢)"
-                    status_color = "text-[#10b981]"
-                elif up_ask and 0.97 < up_ask <= 0.989:
-                    status_text = "98¢ EVAL (NEEDS >=0.70x GAP)"
-                    status_color = "text-[#eab308]"
-                elif dn_ask and dn_ask >= 0.99:
-                    status_text = "DOWN ASK >= 99¢ (BLOCKED)"
-                    status_color = "text-[#ef4444]"
-                elif dn_ask and 0.80 <= dn_ask <= 0.97:
-                    status_text = "QUALIFIED (DOWN 80-97¢)"
-                    status_color = "text-[#10b981]"
-                elif dn_ask and 0.97 < dn_ask <= 0.989:
-                    status_text = "98¢ EVAL (NEEDS >=0.70x GAP)"
-                    status_color = "text-[#eab308]"
+                # Inside T-120s to T-35s window
+                if gap >= up_safe:
+                    # UP Gap Gate PASSED!
+                    if up_ask is None:
+                        status_text = f"UP BREAKOUT (+${gap:.2f}) [NO ASK]"
+                        status_color = "text-[#eab308]"
+                    elif up_ask >= 0.99:
+                        status_text = f"UP BREAKOUT (+${gap:.2f}) [ASK {up_ask*100:.1f}¢ BLOCKED]"
+                        status_color = "text-[#ef4444]"
+                    elif 0.80 <= up_ask <= 0.97:
+                        status_text = f"QUALIFIED (UP {up_ask*100:.1f}¢)"
+                        status_color = "text-[#10b981]"
+                    elif up_ask <= 0.989:
+                        strong_req = round(raw_up * 0.70, 4)
+                        if gap >= strong_req:
+                            status_text = f"QUALIFIED (UP 98¢ STRONG)"
+                            status_color = "text-[#10b981]"
+                        else:
+                            status_text = f"UP 98¢ REJECTED (Gap +${gap:.2f} < Req +${strong_req:.2f})"
+                            status_color = "text-[#eab308]"
+                    else:
+                        status_text = f"UP BREAKOUT (+${gap:.2f}) [ASK {up_ask*100:.1f}¢ < 80¢]"
+                        status_color = "text-[#eab308]"
+                elif gap <= dn_safe:
+                    # DOWN Gap Gate PASSED!
+                    if dn_ask is None:
+                        status_text = f"DOWN BREAKOUT (-${abs(gap):.2f}) [NO ASK]"
+                        status_color = "text-[#eab308]"
+                    elif dn_ask >= 0.99:
+                        status_text = f"DOWN BREAKOUT (-${abs(gap):.2f}) [ASK {dn_ask*100:.1f}¢ BLOCKED]"
+                        status_color = "text-[#ef4444]"
+                    elif 0.80 <= dn_ask <= 0.97:
+                        status_text = f"QUALIFIED (DOWN {dn_ask*100:.1f}¢)"
+                        status_color = "text-[#10b981]"
+                    elif dn_ask <= 0.989:
+                        strong_req = round(abs(raw_dn) * 0.70, 4)
+                        if abs(gap) >= strong_req:
+                            status_text = f"QUALIFIED (DOWN 98¢ STRONG)"
+                            status_color = "text-[#10b981]"
+                        else:
+                            status_text = f"DOWN 98¢ REJECTED (Gap -${abs(gap):.2f} < Req -${strong_req:.2f})"
+                            status_color = "text-[#eab308]"
+                    else:
+                        status_text = f"DOWN BREAKOUT (-${abs(gap):.2f}) [ASK {dn_ask*100:.1f}¢ < 80¢]"
+                        status_color = "text-[#eab308]"
                 else:
-                    status_text = "IN WINDOW (EVALUATING)"
-                    status_color = "text-muted"
+                    # Gap did not reach the statistical safety threshold
+                    if dn_ask and 0.80 <= dn_ask <= 0.989:
+                        status_text = f"GAP TOO SHALLOW (-${abs(gap):.2f} / Req -${abs(dn_safe):.2f})"
+                        status_color = "text-muted"
+                    elif up_ask and 0.80 <= up_ask <= 0.989:
+                        status_text = f"GAP TOO SHALLOW (+${abs(gap):.2f} / Req +${abs(up_safe):.2f})"
+                        status_color = "text-muted"
+                    else:
+                        status_text = f"IN WINDOW (Gap -${abs(dn_safe):.2f} to +${up_safe:.2f})"
+                        status_color = "text-muted"
 
             poly_slug = slug if slug else f"{asset.lower()}-updown-5m-{cid}"
             poly_url = f"https://polymarket.com/event/{poly_slug}"
@@ -356,6 +445,8 @@ def get_books_data():
                 "spot_price": spot,
                 "gap_dollars": gap,
                 "gap_pct": gap_pct,
+                "safe_up": up_safe,
+                "safe_dn": dn_safe,
                 "up": {
                     "token_id": up_tok,
                     "best_ask": up_ask,
