@@ -18,7 +18,11 @@ MIN_ACCEPTABLE_ASK = 0.80
 MAX_ACCEPTABLE_ASK = 0.98
 STRONG_98C_THRESHOLD = 0.70
 MIN_REMAINING_SECONDS = 35
-MAX_REMAINING_SECONDS = 120
+MAX_REMAINING_SECONDS = 180
+VELOCITY_THRESHOLDS = {
+    'BTC': 150.0, 'ETH': 12.0, 'SOL': 2.50, 'BNB': 5.00,
+    'DOGE': 0.0025, 'XRP': 0.020, 'HYPE': 2.20
+}
 ASSET_GAP_MULTIPLIERS = {
     'BTC': 0.45, 'ETH': 0.50, 'SOL': 0.55, 'XRP': 0.55,
     'DOGE': 0.55, 'BNB': 0.65, 'HYPE': 0.75
@@ -258,38 +262,67 @@ def evaluate_and_trade(conn):
         if cur.fetchone():
             continue
 
-        up_safe, dn_safe = get_boundaries_for_asset(asset, remaining)
-        raw_up, raw_dn = get_raw_hf_boundaries(asset, remaining)
-
-        # Check UP
-        if gap >= up_safe:
-            fill = fetch_live_orderbook_fill(up_tok, dn_tok, nominal_stake, cur, cid, asset, 'Up')
-            if fill and (MIN_ACCEPTABLE_ASK <= fill['best_ask'] <= MAX_ACCEPTABLE_ASK):
-                ask = fill['best_ask']
-                if ask <= 0.97 or abs(gap) >= round(raw_up * STRONG_98C_THRESHOLD, 6):
+        if remaining > 120:
+            # Strategy 2: Early Horizon Velocity (T-180s to T-121s)
+            vel_thresh = VELOCITY_THRESHOLDS.get(asset, 999999.0)
+            if abs(gap) < vel_thresh:
+                continue
+            if gap >= vel_thresh and up_tok:
+                fill = fetch_live_orderbook_fill(up_tok, dn_tok, nominal_stake, cur, cid, asset, 'Up')
+                if fill and (MIN_ACCEPTABLE_ASK <= fill['best_ask'] <= MAX_ACCEPTABLE_ASK):
                     candidates.append({
                         'asset': asset, 'cycle_id': cid, 'direction': 'Up', 'elapsed': elapsed,
                         'remaining': remaining, 'spot': spot, 'strike': strike, 'gap': gap,
-                        'ask': ask, 'best_ask': fill['best_ask'], 'depth': fill['depth'],
+                        'ask': fill['best_ask'], 'best_ask': fill['best_ask'], 'depth': fill['depth'],
                         'shares': fill['shares'],
                         'source': fill['source'],
-                        'rule': f'Bot C Ultra HF UP Gap >= +${up_safe} at T-{remaining}s'
+                        'rule': f'Early Horizon Velocity UP Gap >= +${vel_thresh} at T-{remaining}s'
                     })
-
-        # Check DOWN
-        elif gap <= dn_safe:
-            fill = fetch_live_orderbook_fill(dn_tok, up_tok, nominal_stake, cur, cid, asset, 'Down')
-            if fill and (MIN_ACCEPTABLE_ASK <= fill['best_ask'] <= MAX_ACCEPTABLE_ASK):
-                ask = fill['best_ask']
-                if ask <= 0.97 or abs(gap) >= round(abs(raw_dn) * STRONG_98C_THRESHOLD, 6):
+            elif gap <= -vel_thresh and dn_tok:
+                fill = fetch_live_orderbook_fill(dn_tok, up_tok, nominal_stake, cur, cid, asset, 'Down')
+                if fill and (MIN_ACCEPTABLE_ASK <= fill['best_ask'] <= MAX_ACCEPTABLE_ASK):
                     candidates.append({
                         'asset': asset, 'cycle_id': cid, 'direction': 'Down', 'elapsed': elapsed,
                         'remaining': remaining, 'spot': spot, 'strike': strike, 'gap': gap,
-                        'ask': ask, 'best_ask': fill['best_ask'], 'depth': fill['depth'],
+                        'ask': fill['best_ask'], 'best_ask': fill['best_ask'], 'depth': fill['depth'],
                         'shares': fill['shares'],
                         'source': fill['source'],
-                        'rule': f'Bot C Ultra HF DOWN Gap <= ${dn_safe} at T-{remaining}s'
+                        'rule': f'Early Horizon Velocity DOWN Gap <= -${vel_thresh} at T-{remaining}s'
                     })
+        else:
+            # Strategy 1: Standard Terminal Drift Arbitrage (T-120s to T-35s)
+            up_safe, dn_safe = get_boundaries_for_asset(asset, remaining)
+            raw_up, raw_dn = get_raw_hf_boundaries(asset, remaining)
+
+            # Check UP
+            if gap >= up_safe:
+                fill = fetch_live_orderbook_fill(up_tok, dn_tok, nominal_stake, cur, cid, asset, 'Up')
+                if fill and (MIN_ACCEPTABLE_ASK <= fill['best_ask'] <= MAX_ACCEPTABLE_ASK):
+                    ask = fill['best_ask']
+                    if ask <= 0.97 or abs(gap) >= round(raw_up * STRONG_98C_THRESHOLD, 6):
+                        candidates.append({
+                            'asset': asset, 'cycle_id': cid, 'direction': 'Up', 'elapsed': elapsed,
+                            'remaining': remaining, 'spot': spot, 'strike': strike, 'gap': gap,
+                            'ask': ask, 'best_ask': fill['best_ask'], 'depth': fill['depth'],
+                            'shares': fill['shares'],
+                            'source': fill['source'],
+                            'rule': f'Bot C Ultra HF UP Gap >= +${up_safe} at T-{remaining}s'
+                        })
+
+            # Check DOWN
+            elif gap <= dn_safe:
+                fill = fetch_live_orderbook_fill(dn_tok, up_tok, nominal_stake, cur, cid, asset, 'Down')
+                if fill and (MIN_ACCEPTABLE_ASK <= fill['best_ask'] <= MAX_ACCEPTABLE_ASK):
+                    ask = fill['best_ask']
+                    if ask <= 0.97 or abs(gap) >= round(abs(raw_dn) * STRONG_98C_THRESHOLD, 6):
+                        candidates.append({
+                            'asset': asset, 'cycle_id': cid, 'direction': 'Down', 'elapsed': elapsed,
+                            'remaining': remaining, 'spot': spot, 'strike': strike, 'gap': gap,
+                            'ask': ask, 'best_ask': fill['best_ask'], 'depth': fill['depth'],
+                            'shares': fill['shares'],
+                            'source': fill['source'],
+                            'rule': f'Bot C Ultra HF DOWN Gap <= ${dn_safe} at T-{remaining}s'
+                        })
 
     if not candidates:
         return

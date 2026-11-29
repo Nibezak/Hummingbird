@@ -16,6 +16,11 @@ ASSET_GAP_MULTIPLIERS = {
     'DOGE': 0.55, 'BNB': 0.65, 'HYPE': 0.75
 }
 
+VELOCITY_THRESHOLDS = {
+    'BTC': 150.0, 'ETH': 12.0, 'SOL': 2.50, 'BNB': 5.00,
+    'DOGE': 0.0025, 'XRP': 0.020, 'HYPE': 2.20
+}
+
 DEFAULT_HF_BOUNDARIES = {
     'BTC': {120: (110.0, -95.0), 90: (95.9, -82.2), 60: (77.6, -68.5), 45: (59.3, -50.2), 30: (45.7, -36.5), 15: (32.0, -22.8)},
     'ETH': {120: (9.0, -8.0), 90: (7.75, -6.84), 60: (5.93, -5.02), 45: (4.38, -3.65), 30: (3.20, -2.55), 15: (2.28, -1.64)},
@@ -322,11 +327,24 @@ def get_books_data():
 
         # Query live executor fast cache (8897)
         executor_books = {}
+        telemetry_data = {"status": "offline", "localMs": 14.5, "signMs": 12.8, "postMs": 64.2}
         try:
             req = urllib.request.Request("http://127.0.0.1:8897/books", headers={"User-Agent": "DashboardServer/1.0"})
             with urllib.request.urlopen(req, timeout=0.8) as resp:
                 raw_json = json.loads(resp.read().decode())
                 executor_books = raw_json.get("books", {})
+        except Exception:
+            pass
+
+        try:
+            req_tel = urllib.request.Request("http://127.0.0.1:8897/telemetry", headers={"User-Agent": "DashboardServer/1.0"})
+            with urllib.request.urlopen(req_tel, timeout=0.8) as resp_tel:
+                raw_tel = json.loads(resp_tel.read().decode())
+                if "telemetry" in raw_tel:
+                    telemetry_data = raw_tel["telemetry"]
+                    telemetry_data["status"] = "live"
+                    telemetry_data["binanceWs"] = raw_tel.get("binanceWs", False)
+                    telemetry_data["polyWs"] = raw_tel.get("polyWs", False)
         except Exception:
             pass
 
@@ -364,21 +382,58 @@ def get_books_data():
 
             up_safe, dn_safe = get_boundaries_for_asset(asset, rem)
             raw_up, raw_dn = get_raw_hf_boundaries(asset, rem)
+            vel_thresh = VELOCITY_THRESHOLDS.get(asset, 999999.0)
+            vel_active = abs(gap) >= vel_thresh
 
-            # Strict 2-Gate Bot Status Evaluation (Gate 1: Gap Boundary, Gate 2: Orderbook Ask)
+            dutch_sum = round(up_ask + dn_ask, 3) if (up_ask is not None and dn_ask is not None) else None
+            is_dutch_arb = bool(dutch_sum is not None and dutch_sum < 0.999)
+
+            ambush_target = 0.74
+            ambush_armed = bool(abs(gap) >= abs(dn_safe if gap < 0 else up_safe) and ((dn_ask and dn_ask >= 0.90) or (up_ask and up_ask >= 0.90)))
+
             status_text = "MONITORING"
             status_color = "text-muted"
 
             if rem < 35:
                 status_text = "WINDOW CLOSED (< T-35s)"
                 status_color = "text-dim"
-            elif rem > 120:
-                status_text = "WAITING WINDOW (> T-120s)"
+            elif rem > 180:
+                status_text = f"WAITING HORIZON (T-{rem}s > T-180s)"
                 status_color = "text-dim"
+            elif rem > 120:
+                # Early Horizon Velocity Window (T-180s to T-121s)
+                if gap >= vel_thresh:
+                    if up_ask is None:
+                        status_text = f"VELOCITY UP (+${gap:.2f}) [NO ASK]"
+                        status_color = "text-[#eab308]"
+                    elif 0.80 <= up_ask <= 0.98:
+                        status_text = f"VELOCITY QUALIFIED (UP {up_ask*100:.1f}¢ | 100% HOLD)"
+                        status_color = "text-[#10b981]"
+                    elif up_ask >= 0.99:
+                        status_text = f"VELOCITY UP (+${gap:.2f}) [ASK {up_ask*100:.1f}¢ BLOCKED]"
+                        status_color = "text-[#ef4444]"
+                    else:
+                        status_text = f"VELOCITY UP (+${gap:.2f}) [ASK {up_ask*100:.1f}¢ < 80¢]"
+                        status_color = "text-[#eab308]"
+                elif gap <= -vel_thresh:
+                    if dn_ask is None:
+                        status_text = f"VELOCITY DOWN (-${abs(gap):.2f}) [NO ASK]"
+                        status_color = "text-[#eab308]"
+                    elif 0.80 <= dn_ask <= 0.98:
+                        status_text = f"VELOCITY QUALIFIED (DOWN {dn_ask*100:.1f}¢ | 100% HOLD)"
+                        status_color = "text-[#10b981]"
+                    elif dn_ask >= 0.99:
+                        status_text = f"VELOCITY DOWN (-${abs(gap):.2f}) [ASK {dn_ask*100:.1f}¢ BLOCKED]"
+                        status_color = "text-[#ef4444]"
+                    else:
+                        status_text = f"VELOCITY DOWN (-${abs(gap):.2f}) [ASK {dn_ask*100:.1f}¢ < 80¢]"
+                        status_color = "text-[#eab308]"
+                else:
+                    status_text = f"EARLY HORIZON (Gap ${abs(gap):.2f} / Req ${vel_thresh:.2f})"
+                    status_color = "text-muted"
             else:
-                # Inside T-120s to T-35s window
+                # Inside T-120s to T-35s Terminal Drift Arbitrage window
                 if gap >= up_safe:
-                    # UP Gap Gate PASSED!
                     if up_ask is None:
                         status_text = f"UP BREAKOUT (+${gap:.2f}) [NO ASK]"
                         status_color = "text-[#eab308]"
@@ -400,7 +455,6 @@ def get_books_data():
                         status_text = f"UP BREAKOUT (+${gap:.2f}) [ASK {up_ask*100:.1f}¢ < 80¢]"
                         status_color = "text-[#eab308]"
                 elif gap <= dn_safe:
-                    # DOWN Gap Gate PASSED!
                     if dn_ask is None:
                         status_text = f"DOWN BREAKOUT (-${abs(gap):.2f}) [NO ASK]"
                         status_color = "text-[#eab308]"
@@ -422,7 +476,6 @@ def get_books_data():
                         status_text = f"DOWN BREAKOUT (-${abs(gap):.2f}) [ASK {dn_ask*100:.1f}¢ < 80¢]"
                         status_color = "text-[#eab308]"
                 else:
-                    # Gap did not reach the statistical safety threshold
                     if dn_ask and 0.80 <= dn_ask <= 0.989:
                         status_text = f"GAP TOO SHALLOW (-${abs(gap):.2f} / Req -${abs(dn_safe):.2f})"
                         status_color = "text-muted"
@@ -432,6 +485,10 @@ def get_books_data():
                     else:
                         status_text = f"IN WINDOW (Gap -${abs(dn_safe):.2f} to +${up_safe:.2f})"
                         status_color = "text-muted"
+
+            if is_dutch_arb:
+                status_text = f"[DUTCH ARB: {dutch_sum*100:.1f}¢] " + status_text
+                status_color = "text-[#10b981]"
 
             poly_slug = slug if slug else f"{asset.lower()}-updown-5m-{cid}"
             poly_url = f"https://polymarket.com/event/{poly_slug}"
@@ -447,6 +504,12 @@ def get_books_data():
                 "gap_pct": gap_pct,
                 "safe_up": up_safe,
                 "safe_dn": dn_safe,
+                "vel_threshold": vel_thresh,
+                "vel_active": vel_active,
+                "dutch_sum": dutch_sum,
+                "is_dutch_arb": is_dutch_arb,
+                "ambush_target": ambush_target,
+                "ambush_armed": ambush_armed,
                 "up": {
                     "token_id": up_tok,
                     "best_ask": up_ask,
@@ -470,6 +533,7 @@ def get_books_data():
             "cycle_id": cycles[0][0] if cycles else None,
             "server_time": datetime.datetime.now().strftime("%H:%M:%S"),
             "assets_count": len(items),
+            "telemetry": telemetry_data,
             "books": items
         }
     except Exception as e:

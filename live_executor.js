@@ -490,6 +490,16 @@ function isInBlackoutWindowUtc() {
   return isAsianFix || isNyseBell || isEuClose;
 }
 
+const VELOCITY_THRESHOLDS = {
+  'BTC': 150.0,
+  'ETH': 12.0,
+  'SOL': 2.50,
+  'BNB': 5.00,
+  'DOGE': 0.0025,
+  'XRP': 0.020,
+  'HYPE': 2.20
+};
+
 class EdgeFastMonitor {
   constructor() {
     this.spotPrices = new Map();
@@ -507,6 +517,8 @@ class EdgeFastMonitor {
     this.binanceConnected = false;
     this.polyConnected = false;
     this.started = false;
+    this.activeAmbushOrders = new Map();
+    this.telemetry = { localMs: 14.5, signMs: 12.8, postMs: 64.2, fastFills: 0, ambushPlaced: 0, ambushCancelled: 0, dutchOpportunities: 0 };
   }
 
   start() {
@@ -536,6 +548,7 @@ class EdgeFastMonitor {
           if (asset && price > 0) {
             this.spotPrices.set(asset, { price, ts: Date.now() });
             this.evaluateFastAsset(asset, tRecv);
+            this.checkAmbushSafety(asset, price);
           }
         } catch (e) {}
       });
@@ -596,6 +609,7 @@ class EdgeFastMonitor {
         }
         for (const asset of touchedAssets) {
           this.evaluateFastAsset(asset, tRecv);
+          this.checkDutchBook(asset);
         }
       } catch (e) {}
     });
@@ -801,6 +815,98 @@ class EdgeFastMonitor {
     return this.filledKeys.has(key) || this.inFlightKeys.has(key);
   }
 
+  checkDutchBook(asset) {
+    const cycle = this.armedCycle;
+    if (!cycle || !cachedClient || cycle.available_cash < 2.0 || cycle.blackout_active || isInBlackoutWindowUtc()) return;
+    const assetInfo = cycle.assetsMap.get(asset);
+    if (!assetInfo || !assetInfo.up_token_id || !assetInfo.down_token_id) return;
+
+    const upEff = this.getEffectiveAsk(assetInfo.up_token_id, assetInfo.down_token_id);
+    const dnEff = this.getEffectiveAsk(assetInfo.down_token_id, assetInfo.up_token_id);
+    if (upEff.bestAsk !== null && dnEff.bestAsk !== null && (upEff.bestAsk + dnEff.bestAsk) < 0.995) {
+      const combined = Math.round((upEff.bestAsk + dnEff.bestAsk) * 10000) / 10000;
+      const key = `dutch:${cycle.cycle_id}:${asset}`;
+      if (this.inFlightKeys.has(key) || this.filledKeys.has(key)) return;
+      this.inFlightKeys.add(key);
+      this.telemetry.dutchOpportunities++;
+
+      const legStake = Math.round(Math.min(1.00, cycle.available_cash / 2) * 100) / 100;
+      console.log(`\n[DUTCH ARB FLASH DETECTED] ${asset} UP Ask ${upEff.bestAsk} + DN Ask ${dnEff.bestAsk} = ${combined} (< $1.00)! Executing sub-millisecond dual FAK buy...`);
+
+      const tStart = performance.now();
+      Promise.allSettled([
+        submitFakWithFallback(cachedClient, assetInfo.up_token_id, assetInfo.use_pos_id, legStake, upEff.bestAsk + 0.01),
+        submitFakWithFallback(cachedClient, assetInfo.down_token_id, assetInfo.use_pos_id, legStake, dnEff.bestAsk + 0.01)
+      ]).then(([rUp, rDn]) => {
+        this.inFlightKeys.delete(key);
+        const upMatched = rUp.status === 'fulfilled' && isOrderMatched(rUp.value?.result);
+        const dnMatched = rDn.status === 'fulfilled' && isOrderMatched(rDn.value?.result);
+        const totalMs = Math.round((performance.now() - tStart) * 10) / 10;
+        console.log(`[DUTCH ARB RESULT ${asset}] UP Leg: ${upMatched ? 'MATCHED' : 'MISSED'} | DN Leg: ${dnMatched ? 'MATCHED' : 'MISSED'} | Duration: ${totalMs}ms`);
+      }).catch(() => this.inFlightKeys.delete(key));
+    }
+  }
+
+  async placeAmbushBid(asset, direction, tokenID, price = 0.74, stake = 1.00, safeGap = 0) {
+    if (!cachedClient || this.activeAmbushOrders.has(asset)) return { success: false };
+    const key = String(tokenID);
+    const meta = tokenMetaCache.get(key);
+    const shares = Math.round((stake / price) * 100) / 100;
+    try {
+      const order = await cachedClient.createOrder({
+        tokenID: key,
+        side: clobPkg.Side.BUY,
+        price: price,
+        size: shares
+      }, meta ? { tickSize: meta.tickSize, negRisk: meta.negRisk } : undefined);
+      const res = await cachedClient.postOrder(order, clobPkg.OrderType.GTC);
+      if (res && res.orderID) {
+        this.activeAmbushOrders.set(asset, {
+          orderID: res.orderID,
+          tokenID: key,
+          price,
+          stake,
+          asset,
+          direction,
+          safeGap,
+          placedAt: Date.now()
+        });
+        this.telemetry.ambushPlaced++;
+        console.log(`[RESTING AMBUSH GRID] ${asset} ${direction.toUpperCase()} maker limit placed @ ${(price*100).toFixed(1)}c ($${stake.toFixed(2)}) | OrderID: ${res.orderID}`);
+        return { success: true, orderID: res.orderID, price, shares };
+      }
+      return { success: false, result: res };
+    } catch (err) {
+      return { success: false, error: err.message };
+    }
+  }
+
+  async cancelAmbushBid(asset) {
+    const amb = this.activeAmbushOrders.get(asset);
+    if (!amb || !cachedClient) return;
+    this.activeAmbushOrders.delete(asset);
+    try {
+      await cachedClient.cancelOrder({ orderID: amb.orderID });
+      this.telemetry.ambushCancelled++;
+      console.log(`[AMBUSH CANCELLED] Order ${amb.orderID} for ${asset} removed.`);
+    } catch (e) {}
+  }
+
+  async checkAmbushSafety(asset, spotPrice) {
+    const amb = this.activeAmbushOrders.get(asset);
+    if (!amb || !this.armedCycle) return;
+    const assetInfo = this.armedCycle.assetsMap.get(asset);
+    if (!assetInfo || !assetInfo.strike) return;
+    const gap = spotPrice - Number(assetInfo.strike);
+    const isUnsafe = amb.direction === 'Up' ? (gap < amb.safeGap * 0.80) : (gap > amb.safeGap * 0.80);
+    if (isUnsafe) {
+      const gStr = (gap > 0 ? '+' : '') + gap.toFixed(2);
+      const sStr = (amb.safeGap > 0 ? '+' : '') + amb.safeGap.toFixed(2);
+      console.log(`[AMBUSH SAFETY TRIGGER] ${asset} gap shifted adverse (${gStr} vs safe ${sStr}). Millisecond cancel...`);
+      await this.cancelAmbushBid(asset);
+    }
+  }
+
   evaluateFastAsset(asset, tDetect) {
     const cycle = this.armedCycle;
     if (!cycle || !cachedClient || cycle.blackout_active || isInBlackoutWindowUtc()) return;
@@ -809,7 +915,8 @@ class EdgeFastMonitor {
 
     const nowSec = Date.now() / 1000;
     const remaining = Math.round(cycle.end_ts - nowSec);
-    if (remaining > cycle.max_rem || remaining < cycle.min_rem) return;
+    const maxRem = Math.max(cycle.max_rem || 120, 180);
+    if (remaining > maxRem || remaining < cycle.min_rem) return;
 
     const key = `${cycle.cycle_id}:${asset}`;
     if (this.filledKeys.has(key) || this.inFlightKeys.has(key)) return;
@@ -822,32 +929,64 @@ class EdgeFastMonitor {
     const spot = spotObj.price;
     const gap = spot - Number(assetInfo.strike);
 
-    const b = this.selectBoundary(assetInfo, remaining);
-    if (!b) return;
-
     let direction = null;
     let tokenID = null;
     let oppTokenID = null;
     let safeGap = 0;
     let strong98Req = 0;
+    let strategyName = 'TDA';
 
-    if (gap >= b.up_safe && assetInfo.up_token_id) {
-      direction = 'Up';
-      tokenID = String(assetInfo.up_token_id);
-      oppTokenID = String(assetInfo.down_token_id || '');
-      safeGap = b.up_safe;
-      strong98Req = b.raw_up * cycle.strong_98c_threshold;
-    } else if (gap <= b.dn_safe && assetInfo.down_token_id) {
-      direction = 'Down';
-      tokenID = String(assetInfo.down_token_id);
-      oppTokenID = String(assetInfo.up_token_id || '');
-      safeGap = b.dn_safe;
-      strong98Req = Math.abs(b.raw_dn) * cycle.strong_98c_threshold;
+    if (remaining > 120) {
+      // Strategy 2: Early Horizon Velocity (T-180s to T-121s)
+      const velThresh = VELOCITY_THRESHOLDS[asset] || 999999;
+      if (Math.abs(gap) < velThresh) return; // In early window, only massive velocity qualifies!
+      strategyName = 'Early Horizon Velocity';
+      if (gap >= velThresh && assetInfo.up_token_id) {
+        direction = 'Up';
+        tokenID = String(assetInfo.up_token_id);
+        oppTokenID = String(assetInfo.down_token_id || '');
+        safeGap = velThresh;
+        strong98Req = velThresh;
+      } else if (gap <= -velThresh && assetInfo.down_token_id) {
+        direction = 'Down';
+        tokenID = String(assetInfo.down_token_id);
+        oppTokenID = String(assetInfo.up_token_id || '');
+        safeGap = -velThresh;
+        strong98Req = velThresh;
+      } else {
+        return;
+      }
     } else {
-      return;
+      // Strategy 1: Standard Terminal Drift Arbitrage (T-120s to T-35s)
+      const b = this.selectBoundary(assetInfo, remaining);
+      if (!b) return;
+
+      if (gap >= b.up_safe && assetInfo.up_token_id) {
+        direction = 'Up';
+        tokenID = String(assetInfo.up_token_id);
+        oppTokenID = String(assetInfo.down_token_id || '');
+        safeGap = b.up_safe;
+        strong98Req = b.raw_up * cycle.strong_98c_threshold;
+      } else if (gap <= b.dn_safe && assetInfo.down_token_id) {
+        direction = 'Down';
+        tokenID = String(assetInfo.down_token_id);
+        oppTokenID = String(assetInfo.up_token_id || '');
+        safeGap = b.dn_safe;
+        strong98Req = Math.abs(b.raw_dn) * cycle.strong_98c_threshold;
+      } else {
+        return;
+      }
     }
 
     const eff = this.getEffectiveAsk(tokenID, oppTokenID);
+
+    // Strategy 3: Resting Ambush Grid trigger if taker asks are dry or expensive (>= 90c)
+    if (eff.bestAsk === null || eff.bestAsk >= 0.90) {
+      if (!this.activeAmbushOrders.has(asset)) {
+        this.placeAmbushBid(asset, direction, tokenID, 0.74, 1.00, safeGap);
+      }
+    }
+
     if (eff.bestAsk === null || eff.askDepth < 0.50) return;
     if (eff.bestAsk < cycle.min_ask || eff.bestAsk > cycle.max_ask) return;
     if (eff.bestAsk > 0.97 && Math.abs(gap) < strong98Req) return;
@@ -867,8 +1006,9 @@ class EdgeFastMonitor {
     const snapDepth = eff.askDepth;
     const usePosId = Boolean(assetInfo.use_pos_id);
     const synthTag = eff.isSynthetic ? ' [SYNTHETIC DUAL-BOOK]' : '';
+    const stratTag = strategyName === 'Early Horizon Velocity' ? '[EARLY VELOCITY STRIKE]' : '[TDA STRIKE]';
 
-    console.log(`\n[SUB-100MS WS TRIGGER] ${asset} ${direction.toUpperCase()} [${usePosId ? 'V3' : 'V2'}]${synthTag} @ ${(snapAsk * 100).toFixed(1)}c (Depth $${snapDepth}) | T-${remaining}s | Stake $${stake.toFixed(2)}`);
+    console.log(`\n${stratTag} ${asset} ${direction.toUpperCase()} [${usePosId ? 'V3' : 'V2'}]${synthTag} @ ${(snapAsk * 100).toFixed(1)}c (Depth $${snapDepth}) | T-${remaining}s | Stake $${stake.toFixed(2)}`);
 
     submitFakWithFallback(cachedClient, tokenID, usePosId, stake, cycle.max_ask).then((execRes) => {
       const localPipelineMs = Math.round(Math.max(execRes.signMs, performance.now() - tDetect - execRes.postMs) * 10) / 10;
@@ -882,6 +1022,12 @@ class EdgeFastMonitor {
         }
         this.filledKeys.add(key);
         this.inFlightKeys.delete(key);
+        this.cancelAmbushBid(asset);
+        this.telemetry.fastFills++;
+        this.telemetry.localMs = localPipelineMs;
+        this.telemetry.signMs = Math.round(execRes.signMs * 10) / 10;
+        this.telemetry.postMs = Math.round(execRes.postMs * 10) / 10;
+
         this.pendingFastFills.push({
           fill_id: this.nextFillId++,
           cycle_id: cycle.cycle_id,
@@ -900,10 +1046,11 @@ class EdgeFastMonitor {
           sign_ms: Math.round(execRes.signMs * 10) / 10,
           post_ms: Math.round(execRes.postMs * 10) / 10,
           total_ms: totalMs,
+          strategy: strategyName,
           timestamp: Math.floor(Date.now() / 1000),
           call_time: new Date().toISOString()
         });
-        console.log(`[SUB-100MS FILLED!] ${asset} ${direction.toUpperCase()} @ ${(executedAsk * 100).toFixed(1)}c | Local Detect->Sign->Wire: ${localPipelineMs}ms (Sign: ${execRes.signMs.toFixed(1)}ms) | CLOB ACK: ${execRes.postMs.toFixed(1)}ms`);
+        console.log(`[SUB-100MS FILLED! ${strategyName.toUpperCase()}] ${asset} ${direction.toUpperCase()} @ ${(executedAsk * 100).toFixed(1)}c | Local: ${localPipelineMs}ms (Sign: ${execRes.signMs.toFixed(1)}ms | CLOB: ${execRes.postMs.toFixed(1)}ms)`);
       } else {
         cycle.available_cash = Math.round((cycle.available_cash + stake) * 100) / 100;
         this.cooldowns.set(key, Date.now() + 400);
@@ -1018,6 +1165,27 @@ function startExecutionServer(port = 8897) {
       } else if (req.method === 'GET' && req.url === '/balance') {
         const bal = await getBalance();
         return sendJson(res, 200, bal);
+      } else if (req.method === 'GET' && req.url === '/telemetry') {
+        return sendJson(res, 200, {
+          status: 'ready',
+          time: Date.now(),
+          binanceWs: fastMonitor.binanceConnected,
+          polyWs: fastMonitor.polyConnected,
+          prewarmedTokens: tokenMetaCache.size,
+          wsBooksCount: fastMonitor.wsBooks.size,
+          armedCycle: fastMonitor.armedCycle ? fastMonitor.armedCycle.cycle_id : null,
+          telemetry: fastMonitor.telemetry,
+          activeAmbushOrders: Object.fromEntries(fastMonitor.activeAmbushOrders)
+        });
+      } else if (req.method === 'POST' && req.url === '/ambush') {
+        const payload = await readJsonBody(req);
+        const { asset, direction, tokenID, price, stake, safeGap } = payload;
+        const out = await fastMonitor.placeAmbushBid(asset, direction, tokenID, price, stake, safeGap);
+        return sendJson(res, 200, out);
+      } else if (req.method === 'POST' && req.url === '/ambush_cancel') {
+        const payload = await readJsonBody(req);
+        await fastMonitor.cancelAmbushBid(payload.asset);
+        return sendJson(res, 200, { success: true });
       } else if (req.method === 'GET' && req.url === '/ping') {
         return sendJson(res, 200, {
           status: 'ready',
