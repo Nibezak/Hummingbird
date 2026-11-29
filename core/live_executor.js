@@ -967,13 +967,22 @@ function startExecutionServer(port = 8897) {
         const duration = Date.now() - tStart;
         console.log(`[SERVER DISPATCH COMPLETED] Execution duration: ${duration}ms | Success: ${result.success}`);
         return sendJson(res, 200, result);
-      } else if (req.method === 'POST' && req.url === '/books') {
-        const payload = await readJsonBody(req);
+      } else if (req.url === '/books') {
         let pairs = [];
-        if (Array.isArray(payload.pairs)) {
-          pairs = payload.pairs;
-        } else if (Array.isArray(payload.tokenIDs)) {
-          pairs = payload.tokenIDs.map(id => ({ token_id: id, opp_token_id: null }));
+        if (req.method === 'POST') {
+          const payload = await readJsonBody(req);
+          if (Array.isArray(payload.pairs)) {
+            pairs = payload.pairs;
+          } else if (Array.isArray(payload.tokenIDs)) {
+            pairs = payload.tokenIDs.map(id => ({ token_id: id, opp_token_id: null }));
+          }
+        } else if (req.method === 'GET') {
+          if (fastMonitor.cycleConfig && fastMonitor.cycleConfig.assetsMap) {
+            for (const [asset, conf] of Object.entries(fastMonitor.cycleConfig.assetsMap)) {
+              pairs.push({ token_id: conf.up_token, opp_token_id: conf.down_token, asset, direction: 'Up' });
+              pairs.push({ token_id: conf.down_token, opp_token_id: conf.up_token, asset, direction: 'Down' });
+            }
+          }
         }
         const results = await Promise.all(pairs.map(async p => {
           const sId = String(p.token_id || p.tokenID || '');
@@ -983,6 +992,9 @@ function startExecutionServer(port = 8897) {
           const eff = fastMonitor.getEffectiveAsk(sId, oppId);
           if (eff.bestAsk !== null) {
             return [sId, { bestAsk: eff.bestAsk, askDepth: eff.askDepth, isSynthetic: eff.isSynthetic, source: 'ws' }];
+          }
+          if (req.method === 'GET') {
+            return [sId, { bestAsk: null, askDepth: 0, isSynthetic: false, source: 'none' }];
           }
           const b = await fetchOrderBook(sId, oppId);
           return [sId, { bestAsk: b.bestAsk, askDepth: b.askDepth, isSynthetic: b.askType === 'synthetic', source: 'rest' }];
