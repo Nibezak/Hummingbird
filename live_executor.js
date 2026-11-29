@@ -852,7 +852,8 @@ class EdgeFastMonitor {
     if (eff.bestAsk < cycle.min_ask || eff.bestAsk > cycle.max_ask) return;
     if (eff.bestAsk > 0.97 && Math.abs(gap) < strong98Req) return;
 
-    let stake = Math.round(Math.min(Math.max(cycle.min_floor, cycle.available_cash * cycle.stake_fraction), cycle.max_ceiling) * 100) / 100;
+    const allocatableCash = Math.max(0, cycle.available_cash - (cycle.stake_fraction >= 0.95 ? 0.05 : 0.0));
+    let stake = Math.round(Math.min(Math.max(cycle.min_floor, allocatableCash * cycle.stake_fraction), cycle.max_ceiling) * 100) / 100;
     if (cycle.available_cash < stake) {
       if (cycle.available_cash >= cycle.min_floor) stake = Math.round(cycle.available_cash * 100) / 100;
       else return;

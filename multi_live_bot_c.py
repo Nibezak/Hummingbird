@@ -15,6 +15,7 @@ LIVE_EXECUTOR_PATH = r"c:\projects\btc-5m-recorder\live_executor.js"
 CURRENT_SESSION = 4
 WALLET_ID = 4  # Wallet 4 for LIVE BOT C (Real USDC on Polymarket)
 STAKE_FRACTION = 1.00       # 100% ALL-IN of available cash (user confirmed risk)
+ALL_IN_BUFFER = 0.05        # $0.05 buffer to prevent Polymarket CLOB SDK share-rounding from overshooting raw on-chain micro-USDC balance
 MIN_STAKE_FLOOR = 1.00      # Polymarket CLOB minimum taker order size ($1.00 USDC)
 MAX_STAKE_CEILING = 15.00   # Upper safety ceiling per trade
 MAX_ACCEPTABLE_ASK = 0.98
@@ -351,7 +352,7 @@ def sync_and_arm_fast_executor(conn):
     wallet_balance = get_wallet_balance(conn)
     cur.execute("SELECT COALESCE(SUM(invested_usd), 0) FROM multi_trades WHERE session_id = ? AND status = 'OPEN'", (CURRENT_SESSION,))
     open_in_play = cur.fetchone()[0] or 0.0
-    available_cash = round(max(0.0, wallet_balance - open_in_play), 2)
+    available_cash = round(max(0.0, wallet_balance - open_in_play - ALL_IN_BUFFER), 2)
 
     now_ts = int(time.time())
     # Always select the current live 5m cycle matching wall-clock time (never an old lingering cycle)
@@ -459,7 +460,7 @@ def evaluate_and_trade(conn):
 
     cur.execute("SELECT COALESCE(SUM(invested_usd), 0) FROM multi_trades WHERE session_id = ? AND status = 'OPEN'", (CURRENT_SESSION,))
     open_in_play = cur.fetchone()[0] or 0.0
-    available_cash = max(0.0, wallet_balance - open_in_play)
+    available_cash = round(max(0.0, wallet_balance - open_in_play - ALL_IN_BUFFER), 2)
     if available_cash < MIN_STAKE_FLOOR:
         return
 
